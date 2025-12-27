@@ -1,0 +1,23 @@
+{
+  "sampling_rate_hz": 1000,
+  "frequency_range": {
+    "min": 5,
+    "max": 400
+  },
+  "sensors": [
+    {"id": "S1", "location": "Floor3_CornerA", "axis": "X"},
+    {"id": "S2", "location": "Floor3_CornerC", "axis": "X"},
+    {"id": "S3", "location": "Floor2_CornerA", "axis": "X"}
+  ],
+  "structure": {
+    "type": "3-story steel frame",
+    "height_m": 2.0,
+    "base_area_m2": 1.0,
+    "material": "25mm square steel tube"
+  },
+  "test_info": {
+    "date": "2024-12-27",
+    "damage_scenario": "Loosened base bolts on column A",
+    "repair_method": "Torqued bolts to 50 Nm"
+  }
+}

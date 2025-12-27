@@ -117,6 +117,46 @@ def validate_csv_data(csv_path: str, expected_fs: float = None, label: str = "Da
     return df
 
 # -------------------------------
+# Metadata loading
+# -------------------------------
+
+def load_metadata(csv_path: str) -> dict:
+    """
+    Load optional metadata JSON file for a CSV.
+    Looks for: <basename>_meta.json or metadata.json in same directory.
+    
+    Args:
+        csv_path: Path to CSV file
+    
+    Returns:
+        dict: Metadata or empty dict if not found
+    """
+    csv_dir = os.path.dirname(csv_path) or '.'
+    csv_base = os.path.splitext(os.path.basename(csv_path))[0]
+    
+    # Try <name>_meta.json first
+    meta_path1 = os.path.join(csv_dir, f"{csv_base}_meta.json")
+    if os.path.exists(meta_path1):
+        try:
+            with open(meta_path1, 'r') as f:
+                print(f"[info] Loading metadata from {meta_path1}")
+                return json.load(f)
+        except Exception as e:
+            print(f"[warning] Failed to load metadata from {meta_path1}: {e}")
+    
+    # Try metadata.json in same directory
+    meta_path2 = os.path.join(csv_dir, "metadata.json")
+    if os.path.exists(meta_path2):
+        try:
+            with open(meta_path2, 'r') as f:
+                print(f"[info] Loading metadata from {meta_path2}")
+                return json.load(f)
+        except Exception as e:
+            print(f"[warning] Failed to load metadata from {meta_path2}: {e}")
+    
+    return {}
+
+# -------------------------------
 # Configurable constants (defaults)
 # -------------------------------
 DEFAULT_FS = 1000.0  # Hz
@@ -942,6 +982,27 @@ def main():
     parser.add_argument('--save-demo-csvs', action='store_true', help='If using demo, also save CSVs original.csv/damaged.csv/repaired.csv')
 
     args = parser.parse_args()
+
+    # Try loading metadata to override defaults
+    if not args.generate_demo and hasattr(args, 'original') and args.original:
+        metadata = load_metadata(args.original)
+        if metadata:
+            # Override fs if specified in metadata
+            if 'sampling_rate_hz' in metadata:
+                args.fs = metadata['sampling_rate_hz']
+                print(f"[info] Using sampling rate: {args.fs} Hz (from metadata)")
+            
+            # Override frequency range if specified
+            if 'frequency_range' in metadata:
+                if 'min' in metadata['frequency_range']:
+                    args.min_freq = metadata['frequency_range']['min']
+                if 'max' in metadata['frequency_range']:
+                    args.max_freq = metadata['frequency_range']['max']
+                print(f"[info] Using frequency range: {args.min_freq}-{args.max_freq} Hz (from metadata)")
+            
+            # Store structure info if present (for future use in reports)
+            if 'structure' in metadata:
+                args.structure_metadata = metadata['structure']
 
     try:
         if args.generate_demo or not (args.original and args.damaged and args.repaired):
