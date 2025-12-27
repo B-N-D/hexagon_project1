@@ -1,0 +1,98 @@
+Structural Repair Quality Analyzer — Formulas and Usage
+
+Authors / Group: HEXAGON (Brindal paudel; Bibek pookherel; AAyiushma; Bighyan awasthi; Daminee; Parbesh kuwar)
+
+1) Signal Processing and Modal Extraction
+
+1.1 Windowed FFT and Spectrum (DTFT/DFT)
+- Given discrete time signal x[n], sampling rate f_s, apply a Hann window w[n] = 0.5 - 0.5 cos(2π n/(N-1)),
+  then compute the one-sided FFT: X[k] = FFT{ x[n] w[n] } for k = 0..N/2.
+- Frequency bins: f_k = k · (f_s / N), k = 0..N/2.
+- Resolution: Δf = f_s / N; zero-padding increases visual resolution but not actual frequency content.
+- Spectrum amplitude used for peak detection is |X[k]| normalized by its maximum.
+- Note on leakage: Windowing reduces spectral leakage; Hann provides good sidelobe suppression vs. mainlobe width tradeoff.
+
+1.2 Peak Detection (Natural Frequencies) and Prominence
+- We smooth the amplitude with a Savitzky–Golay filter and restrict search to a band [f_min, f_max].
+- Peaks are found using scipy.signal.find_peaks with:
+  • minimum height: h_min = 0.1 · max(amplitude)
+  • minimum distance: d_min ≈ MIN_PEAK_DISTANCE_HZ in frequency bins
+  • prominence threshold: p_min ≈ 0.05 · max(amplitude)
+- Peak prominence is the vertical distance between a peak and its lowest contour line; it filters out spurious small peaks.
+- The top M peaks (by amplitude) within the band are selected and sorted ascending to produce natural frequencies {f_i}.
+
+1.3 Mode Shapes (per sensor)
+- For each sensor s and each mode frequency f_i, we take the FFT magnitude at the nearest bin to f_i: A_s(f_i) = |X_s[k_i]|.
+- The mode shape vector φ_i = [A_1(f_i), A_2(f_i), ..., A_S(f_i)] is normalized by its max entry.
+
+1.4 Damping Estimation (Hilbert Envelope with Robust Fit, Log-Decrement)
+- Bandpass filter the average response around each f_i with an adaptive bandwidth B = max(2 Hz, 0.05·f_i).
+- Compute analytic signal z(t) = y(t) + j·Hilbert{ y(t) }; the envelope a(t) = |z(t)|.
+- Avoid zeros: a(t) = max(a(t), ε). Fit ln a(t) = ln A0 − ζ ω_n t over the middle 80% (after skipping early cycles),
+  using iteratively reweighted least squares (Huber-like weights) to reduce outliers.
+- The damping ratio ζ_i = −slope / (2π f_i), with a quality gate (e.g., R^2 ≥ 0.6) and bounds (0 < ζ < 0.2).
+- Alternative (log-decrement over cycles): ζ ≈ δ / √(4π² + δ²), where δ = (1/N) ln(x(t)/x(t+N·T_d)) and T_d ≈ 1/f_d is the damped period.
+
+2) Mode Matching and MAC
+
+2.1 Modal Assurance Criterion (MAC)
+- For mode shape vectors φ_i and ψ_j (same sensor dimension), MAC(i,j) = |φ_i^H ψ_j|^2 / [(φ_i^H φ_i)(ψ_j^H ψ_j)].
+- Numerically, with real-valued normalized shapes, MAC ≈ (φ_i · ψ_j)^2.
+
+2.2 Hungarian Assignment with Combined Cost
+- We match damaged/repaired modes to original modes by minimizing a combined cost matrix:
+  C(i, j) = w_f · Δf_norm(i, j) + w_m · (1 − MAC(i, j))
+  where Δf_norm(i, j) = |f_O,i − f_j| / max(15 Hz, 0.15·f_O,i), and weights typically w_f=0.6, w_m=0.4.
+- The linear_sum_assignment (Hungarian) algorithm finds an optimal one-to-one mapping.
+- Matches with excessive Δf (beyond limits) may be rejected.
+
+3) Quality Metrics
+
+3.1 Frequency Recovery (per mode)
+- For matched modes, Q_freq,i = clamp( (f_R,i − f_D,i) / (f_O,i − f_D,i), 0, 1 ).
+- Intuition: 0 means no recovery from damaged, 1 means fully back to original.
+
+3.2 Mode Shape Preservation
+- Q_shape = average MAC between original and repaired shapes (after matching by index/mapping).
+
+3.3 Damping Recovery (per mode)
+- Q_damp,i = clamp( 1 − |ζ_R,i − ζ_O,i| / max(|ζ_D,i − ζ_O,i|, ε), 0, 1 ).
+- Intuition: 1 if repaired damping equals original; 0 if it’s as far from original as the damaged state.
+
+3.4 Overall Repair Score
+- Overall = 0.5·Q_frequency + 0.3·Q_shape + 0.2·Q_damping.
+- Interpretation bands (example):
+  • ≥ 0.95 Excellent, ≥ 0.85 Very Good, ≥ 0.70 Good, ≥ 0.50 Fair, else Poor.
+
+4) File Formats and Conventions
+- CSV input: rows are samples, columns are sensors (a leading time column is auto-detected and dropped).
+- Sampling rate f_s is provided via --fs; typical: 1000 Hz for ~5 s recordings.
+- Outputs in output/<prefix>.*: PNG, PDF, JSON, _summary.txt, and Typst sources (.typ, _data.typ), and packaged PDF.
+
+5) Commands — Quick Reference
+
+5.1 One-command end-to-end (with CSVs in project root named original.csv, damaged.csv, repaired.csv):
+  ./run_and_package.sh --clean --output-dir output --output-prefix my_report --fs 1000 --min-freq 5 --max-freq 400
+
+5.2 Provide explicit CSV paths:
+  ./run_and_package.sh --clean --original path/to/original.csv --damaged path/to/damaged.csv --repaired path/to/repaired.csv \
+      --output-dir output --output-prefix my_report --fs 1000 --min-freq 5 --max-freq 400
+
+5.3 Short wrapper (recommended):
+- Demo with packaging (seed optional):
+  ./run_hex.sh demo my_report 42
+- CSVs with standard names inside a folder:
+  ./run_hex.sh csv my_report ./data_folder
+- Explicit file names:
+  ./run_hex.sh files my_report ./data/orig.csv ./data/dmg.csv ./data/rep.csv
+
+5.4 Environment overrides for run_hex.sh:
+  HEX_FS=1000 HEX_MINF=5 HEX_MAXF=400 HEX_OUT=output HEX_SAVE_DEMO=1 HEX_CLEAN=1 ./run_hex.sh demo my_report 42
+
+6) Troubleshooting
+- Headless environments: Matplotlib uses Agg backend; plots render without GUI.
+- If Colorama is missing, terminal colors gracefully degrade.
+- If no peaks are found, adjust --min-freq/--max-freq and check signal quality/length.
+- For noisy data, consider narrowing frequency window or increasing recording duration.
+
+End of document.
