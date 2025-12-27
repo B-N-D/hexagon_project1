@@ -51,6 +51,72 @@ except Exception:
         return None
 
 # -------------------------------
+# Input validation
+# -------------------------------
+
+def validate_csv_data(csv_path: str, expected_fs: float = None, label: str = "Data") -> pd.DataFrame:
+    """
+    Validate CSV data quality before analysis.
+    
+    Args:
+        csv_path: Path to CSV file
+        expected_fs: Expected sampling rate (optional)
+        label: Label for error messages (e.g., "Original", "Damaged")
+    
+    Returns:
+        DataFrame: Validated data
+    
+    Raises:
+        ValueError: If data fails validation
+    """
+    import warnings
+    
+    # Load data
+    try:
+        df = pd.read_csv(csv_path)
+    except Exception as e:
+        raise ValueError(f"Failed to load {label} data from {csv_path}: {e}")
+    
+    # Check 1: NaN values
+    if df.isnull().any().any():
+        nan_cols = df.columns[df.isnull().any()].tolist()
+        raise ValueError(f"{label}: NaN values found in columns: {nan_cols}")
+    
+    # Check 2: Infinite values
+    numeric_cols = df.select_dtypes(include=[np.number]).columns
+    if np.isinf(df[numeric_cols].values).any():
+        raise ValueError(f"{label}: Infinite values detected")
+    
+    # Check 3: Minimum length
+    min_samples = 512
+    if len(df) < min_samples:
+        raise ValueError(f"{label}: Only {len(df)} samples, need at least {min_samples}")
+    
+    # Check 4: Zero variance (dead sensors)
+    zero_var_cols = [col for col in numeric_cols if df[col].std() < 1e-10]
+    if zero_var_cols:
+        warnings.warn(f"{label}: Zero-variance columns detected (dead sensor?): {zero_var_cols}")
+    
+    # Check 5: Sampling rate consistency (if time column exists)
+    time_cols = [col for col in df.columns if 'time' in col.lower()]
+    if time_cols and expected_fs:
+        time_col = time_cols[0]
+        dt = np.diff(df[time_col].values)
+        measured_fs = 1 / np.mean(dt)
+        if abs(measured_fs - expected_fs) > expected_fs * 0.05:  # 5% tolerance
+            warnings.warn(f"{label}: Expected fs={expected_fs:.1f} Hz, measured={measured_fs:.1f} Hz")
+    
+    # Check 6: Large DC offset
+    means = df[numeric_cols].mean()
+    stds = df[numeric_cols].std()
+    large_offset = means.abs() > 0.5 * stds
+    if large_offset.any():
+        offset_cols = means[large_offset].index.tolist()
+        warnings.warn(f"{label}: Large DC offset in columns: {offset_cols} - consider detrending")
+    
+    return df
+
+# -------------------------------
 # Configurable constants (defaults)
 # -------------------------------
 DEFAULT_FS = 1000.0  # Hz
@@ -890,6 +956,16 @@ def main():
                         f.write(header)
                         _np.savetxt(f, data, delimiter=',', fmt='%.6f')
         else:
+            # Load and validate data
+            print("Loading and validating data files...")
+            df_original = validate_csv_data(args.original, args.fs, "Original")
+            print(f"[✓] original.csv   ✓")
+            df_damaged = validate_csv_data(args.damaged, args.fs, "Damaged")
+            print(f"[✓] damaged.csv    ✓")
+            df_repaired = validate_csv_data(args.repaired, args.fs, "Repaired")
+            print(f"[✓] repaired.csv   ✓")
+            
+            # Convert validated DataFrames to numpy arrays for processing
             orig_data = load_csv_data(args.original)
             dmg_data = load_csv_data(args.damaged)
             rep_data = load_csv_data(args.repaired)
