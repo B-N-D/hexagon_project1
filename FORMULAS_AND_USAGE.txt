@@ -89,7 +89,37 @@ Authors / Group: HEXAGON (Brindal paudel; Bibek pookherel; AAyiushma; Bighyan aw
 5.4 Environment overrides for run_hex.sh:
   HEX_FS=1000 HEX_MINF=5 HEX_MAXF=400 HEX_OUT=output HEX_SAVE_DEMO=1 HEX_CLEAN=1 ./run_hex.sh demo my_report 42
 
+6.5) Input Data Validation
+- All CSV files are automatically validated before analysis:
+  • NaN values: Analysis fails if missing data detected
+  • Infinite values: Analysis fails if inf/-inf detected
+  • Minimum length: At least 512 samples required
+  • Zero variance: Warning if dead sensor detected (std < 1e-10)
+  • Sampling rate: Warning if measured rate differs from expected by >5%
+  • DC offset: Warning if mean > 50% of standard deviation
+- Validation errors provide clear messages about what failed and where
+- Warnings allow analysis to continue but alert you to potential issues
+
+6.6) Metadata File Support
+- Optionally provide a metadata.json file in the same directory as your CSVs
+- Metadata automatically overrides command-line arguments
+- Two naming conventions supported:
+  • <csv_name>_meta.json (e.g., original_meta.json)
+  • metadata.json (applies to all CSVs in directory)
+- Supported fields:
+  • sampling_rate_hz: Override --fs argument
+  • frequency_range: {min, max} - Override --min-freq/--max-freq
+  • sensors: Array of sensor descriptions [{id, location, axis}]
+  • structure: Structure information {type, height_m, base_area_m2}
+  • test_info: {date, damage_scenario, repair_method}
+- Template available in metadata_template.json
+- Example usage:
+  ./run_hex.sh csv my_report ./data_with_metadata/
+  # Automatically loads metadata.json from ./data_with_metadata/
+
 6) Troubleshooting
+- Input validation errors: Check for NaN, infinite values, or insufficient data length
+- Metadata loading errors: Verify JSON syntax in metadata files
 - Headless environments: Matplotlib uses Agg backend; plots render without GUI.
 - If Colorama is missing, terminal colors gracefully degrade.
 - If no peaks are found, adjust --min-freq/--max-freq and check signal quality/length.
